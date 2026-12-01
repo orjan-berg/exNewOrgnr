@@ -1,6 +1,7 @@
 function new-exOrgnr {
     param (
         [string]$endPoint = 'https://data.brreg.no/enhetsregisteret/api/enheter/',
+        [string]$subEndPoint = 'https://data.brreg.no/enhetsregisteret/api/underenheter/',
         [int]$count = 1  # Number of organization numbers to generate
     )
 
@@ -51,7 +52,20 @@ function new-exOrgnr {
             # Handle expected responses as informational rather than errors
             switch ($_.Exception.Response.StatusCode.Value__) {
                 400 { Write-Error "Error 400: Ugyldig format på orgnr ($orgnr)." }
-                404 { Write-Host "Info: $orgnr finnes ikke i brreg, kan brukes." -ForegroundColor Yellow }
+                404 {
+                    # Finnes ikke i enheter, sjekk underenheter
+                    try {
+                        $subResult = Invoke-RestMethod -Uri ($subEndPoint + $orgnr) -Method Get
+                        $results += $subResult
+                        Write-Host "Info: $orgnr finnes som underenhet i brreg, kan ikke brukes." -ForegroundColor Yellow
+                    } catch {
+                        if ($_.Exception.Response.StatusCode.Value__ -eq 404) {
+                            Write-Host "Info: $orgnr finnes ikke i brreg, kan brukes." -ForegroundColor Yellow
+                        } else {
+                            Write-Error "Feil ved sjekk av underenheter for $orgnr`: $_"
+                        }
+                    }
+                }
                 410 { Write-Host "Info: $orgnr er slettet fra brreg, kan brukes." -ForegroundColor DarkYellow }
                 500 { Write-Error 'Error 500: Server error.' }
                 default { Write-Error "An unexpected error occurred: $_" }
